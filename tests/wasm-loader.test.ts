@@ -17,8 +17,10 @@ import {
   loadFont,
   loadTextAssets,
   loadWasmModules,
+  parseAccessibilityUpdate,
   resetTextAssetsCache,
   resetWasmCache,
+  resolveBrowserLocale,
 } from "../lib/wasm-loader";
 
 // ---------------------------------------------------------------------------
@@ -639,7 +641,45 @@ describe("wasm-loader", () => {
       expect(typeof loadFont).toBe("function");
       expect(typeof loadTextAssets).toBe("function");
       expect(typeof resetTextAssetsCache).toBe("function");
-      stepLog("exports", "PASS — all 6 public functions exported");
+      expect(typeof parseAccessibilityUpdate).toBe("function");
+      expect(typeof resolveBrowserLocale).toBe("function");
+      stepLog("exports", "PASS — all 8 public functions exported");
+    });
+
+    test("parseAccessibilityUpdate validates JSON payloads and filters non-string lines", () => {
+      expect(parseAccessibilityUpdate(null)).toBeNull();
+      expect(parseAccessibilityUpdate("")).toBeNull();
+      expect(parseAccessibilityUpdate("{not json")).toBeNull();
+      expect(parseAccessibilityUpdate("[]")).toBeNull();
+
+      const parsed = parseAccessibilityUpdate(
+        JSON.stringify({
+          schema_version: 1,
+          enabled: true,
+          frame_id: "7",
+          focus_id: "42",
+          lines: ["Group: Pane Studio", 123, "TextInput: Search. focused"],
+          omitted_nodes: 2,
+          announcements: [null, "bad", [1], { urgency: "polite", text: "Search focused" }],
+          dropped_count: 1,
+        }),
+      );
+      expect(parsed).toEqual({
+        schema_version: 1,
+        enabled: true,
+        frame_id: "7",
+        focus_id: "42",
+        lines: ["Group: Pane Studio", "TextInput: Search. focused"],
+        omitted_nodes: 2,
+        announcements: [{ urgency: "polite", text: "Search focused" }],
+        dropped_count: 1,
+      });
+    });
+
+    test("resolveBrowserLocale prefers trimmed navigator.language then document lang", () => {
+      expect(resolveBrowserLocale(" ar-EG ", "en-US")).toBe("ar-EG");
+      expect(resolveBrowserLocale("   ", " fr ")).toBe("fr");
+      expect(resolveBrowserLocale(null, "")).toBeNull();
     });
   });
 });

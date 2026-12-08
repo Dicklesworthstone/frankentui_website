@@ -26,6 +26,8 @@ import {
   loadFont,
   loadTextAssets,
   loadWasmModules,
+  parseAccessibilityUpdate,
+  resolveBrowserLocale,
   type ShowcaseRunnerInstance,
 } from "@/lib/wasm-loader";
 import {
@@ -119,6 +121,9 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
     // ── Refs ───────────────────────────────────────────────────────────
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const a11yMirrorRef = useRef<HTMLDivElement>(null);
+    const a11yPoliteRef = useRef<HTMLDivElement>(null);
+    const a11yAssertiveRef = useRef<HTMLDivElement>(null);
     const termRef = useRef<FrankenTermWebInstance | null>(null);
     const runnerRef = useRef<ShowcaseRunnerInstance | null>(null);
     const rafRef = useRef<number>(0);
@@ -156,6 +161,9 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
       }
       runnerRef.current = null;
       termRef.current = null;
+      if (a11yMirrorRef.current) a11yMirrorRef.current.textContent = "";
+      if (a11yPoliteRef.current) a11yPoliteRef.current.textContent = "";
+      if (a11yAssertiveRef.current) a11yAssertiveRef.current.textContent = "";
     }, []);
 
     // ── Imperative handle ──────────────────────────────────────────────
@@ -282,7 +290,102 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
           // 7. Create showcase runner
           const runner = new ShowcaseRunner(currentCols, currentRows);
           runnerRef.current = runner;
+
+          // Configure component-scoped accessibility, preferences, and browser locale
+          // BEFORE init() so the first frame's ARIA tree and RTL/locale direction match.
+          // Explicit setAccessibilityEnabled(true) also selects manual delivery on
+          // wrapped runners so multiple <FrankenTerminal /> instances never collide on
+          // a global #a11y-proxy element.
+          try {
+            runner.setAccessibilityEnabled?.(true);
+          } catch {
+            /* optional */
+          }
+          const initialLocale = resolveBrowserLocale(
+            typeof navigator !== "undefined" ? navigator.language : null,
+            typeof document !== "undefined" ? document.documentElement?.lang : null,
+          );
+          if (initialLocale) {
+            try {
+              runner.setLocale?.(initialLocale);
+            } catch {
+              /* optional */
+            }
+          }
+          // Sync initial host media-query preferences before runner.init() so
+          // the very first rendered frame reflects reduced-motion/high-contrast.
+          // (Live change subscriptions are managed inside the wrapped runner's
+          // `init()` so we avoid registering duplicate matchMedia listeners.)
+          if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+            try {
+              runner.setAccessibilityPreferences?.(
+                Boolean(window.matchMedia("(prefers-reduced-motion: reduce)")?.matches),
+                Boolean(window.matchMedia("(prefers-contrast: more)")?.matches),
+                Boolean(window.matchMedia("(forced-colors: active)")?.matches),
+              );
+            } catch {
+              /* optional */
+            }
+          }
+
+          const MAX_LIVE_ENTRIES = 16;
+          function appendLiveAnnouncement(region: HTMLDivElement | null, text: string) {
+            if (!region) return;
+            const doc = region.ownerDocument;
+            if (!doc) return;
+            const entry = doc.createElement("p");
+            entry.textContent = text;
+            region.appendChild(entry);
+            while (region.childNodes.length > MAX_LIVE_ENTRIES && region.firstChild) {
+              region.removeChild(region.firstChild);
+            }
+          }
+
+          let lastMirrorSignature = "";
+          function syncAccessibility(r: ShowcaseRunnerInstance) {
+            if (typeof r.takeAccessibilityUpdateJson !== "function") return;
+            try {
+              const update = parseAccessibilityUpdate(r.takeAccessibilityUpdateJson());
+              if (!update || update.enabled === false) return;
+
+              const mirrorEl = a11yMirrorRef.current;
+              if (mirrorEl) {
+                const mirrorText = update.lines.join("\n");
+                if (mirrorText !== lastMirrorSignature) {
+                  lastMirrorSignature = mirrorText;
+                  mirrorEl.textContent = mirrorText;
+                }
+              }
+
+              if (
+                update.announcements.length > 0 &&
+                !(typeof document !== "undefined" && document.hidden)
+              ) {
+                const politeLines: string[] = [];
+                const assertiveLines: string[] = [];
+                for (const item of update.announcements) {
+                  const text = typeof item.text === "string" ? item.text.trim() : "";
+                  if (!text) continue;
+                  if (item.urgency === "assertive") {
+                    assertiveLines.push(text);
+                  } else {
+                    politeLines.push(text);
+                  }
+                }
+                if (politeLines.length > 0) {
+                  appendLiveAnnouncement(a11yPoliteRef.current, politeLines.join(". "));
+                }
+                if (assertiveLines.length > 0) {
+                  appendLiveAnnouncement(a11yAssertiveRef.current, assertiveLines.join(". "));
+                }
+              }
+            } catch {
+              // Accessibility bridge errors must never kill the render loop.
+            }
+          }
+
           runner.init();
+          syncAccessibility(runner);
 
           // 7b. Restore the saved pane layout, then keep saving it as it changes.
           const workspaceStorage = workspaceStorageKey === null ? null : browserStorage();
@@ -375,6 +478,7 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
                 t.applyPatchBatchFlat(patches.spans, patches.cells);
               }
               t.render();
+              syncAccessibility(r);
               totalFramesRef.current++;
               onFrame?.(result.frame_idx);
             }
@@ -418,6 +522,27 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
           // 13. Input event listeners
           const abortController = (abortControllerRef.current = new AbortController());
           const signal = abortController.signal;
+
+          // Keep runner locale synced live when browser language preferences change.
+          if (typeof window !== "undefined") {
+            window.addEventListener(
+              "languagechange",
+              () => {
+                const nextLocale = resolveBrowserLocale(
+                  typeof navigator !== "undefined" ? navigator.language : null,
+                  typeof document !== "undefined" ? document.documentElement?.lang : null,
+                );
+                if (nextLocale) {
+                  try {
+                    runnerRef.current?.setLocale?.(nextLocale);
+                  } catch {
+                    /* ignore */
+                  }
+                }
+              },
+              { signal },
+            );
+          }
 
           function safeInput(ev: unknown) {
             try {
@@ -1029,6 +1154,8 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
         <canvas
           ref={canvasRef}
           tabIndex={0}
+          role="application"
+          aria-label="FrankenTUI terminal interface"
           style={{
             display: state === "running" ? "block" : "none",
             width: "100%",
@@ -1038,6 +1165,52 @@ const FrankenTerminal = forwardRef<FrankenTerminalHandle, FrankenTerminalProps>(
             WebkitTouchCallout: "none",
             WebkitUserSelect: "none",
             userSelect: "none",
+          }}
+        />
+        <div
+          ref={a11yMirrorRef}
+          role="document"
+          aria-label="Terminal content (accessible mirror)"
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          ref={a11yPoliteRef}
+          role="log"
+          aria-live="polite"
+          aria-atomic="false"
+          aria-relevant="additions"
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          ref={a11yAssertiveRef}
+          role="log"
+          aria-live="assertive"
+          aria-atomic="false"
+          aria-relevant="additions"
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
           }}
         />
         {content}

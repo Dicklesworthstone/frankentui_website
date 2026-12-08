@@ -96,6 +96,77 @@ export interface ShowcaseRunnerInstance {
   panePointerUpAt?(pointerId: number, button: number, x: number, y: number, mods: number): PaneDispatch | undefined;
   panePointerCancel?(pointerId: number): PaneDispatch | undefined;
   panePointerCaptureAcquired?(pointerId: number): PaneDispatch | undefined;
+  // Accessibility, locale, and gesture controls. Optional: absent in older bundles.
+  setAccessibilityEnabled?(enabled: boolean): void;
+  setAccessibilityPreferences?(
+    reducedMotion: boolean,
+    highContrast: boolean,
+    forcedColors: boolean,
+  ): void;
+  takeAccessibilityUpdateJson?(): string;
+  setLocale?(locale: string): void;
+  setGesturesEnabled?(enabled: boolean): void;
+}
+
+/** Single screen-reader announcement emitted by `takeAccessibilityUpdateJson()`. */
+export interface AccessibilityAnnouncement {
+  node_id?: string | null;
+  urgency?: "polite" | "assertive" | string;
+  reason?: string;
+  text?: string;
+}
+
+/** Parsed payload returned by `ShowcaseRunnerInstance.takeAccessibilityUpdateJson()`. */
+export interface AccessibilityUpdate {
+  schema_version?: number;
+  enabled?: boolean;
+  frame_id?: string | null;
+  focus_id?: string | null;
+  lines: string[];
+  omitted_nodes: number;
+  announcements: AccessibilityAnnouncement[];
+  dropped_count: number;
+}
+
+/** Safely parse a JSON update string from `takeAccessibilityUpdateJson()`. */
+export function parseAccessibilityUpdate(raw: string | null | undefined): AccessibilityUpdate | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AccessibilityUpdate> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const rawAnnouncements = Array.isArray(parsed.announcements) ? parsed.announcements : [];
+    const announcements: AccessibilityAnnouncement[] = [];
+    for (const item of rawAnnouncements) {
+      if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+        announcements.push(item as AccessibilityAnnouncement);
+      }
+    }
+    return {
+      schema_version: typeof parsed.schema_version === "number" ? parsed.schema_version : undefined,
+      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : undefined,
+      frame_id: typeof parsed.frame_id === "string" ? parsed.frame_id : null,
+      focus_id: typeof parsed.focus_id === "string" ? parsed.focus_id : null,
+      lines: Array.isArray(parsed.lines)
+        ? parsed.lines.filter((line): line is string => typeof line === "string")
+        : [],
+      omitted_nodes: typeof parsed.omitted_nodes === "number" ? parsed.omitted_nodes : 0,
+      announcements,
+      dropped_count: typeof parsed.dropped_count === "number" ? parsed.dropped_count : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve the preferred browser locale tag (`navigator.language` then `<html lang>`). */
+export function resolveBrowserLocale(
+  navLang?: string | null,
+  docLang?: string | null,
+): string | null {
+  const nav = typeof navLang === "string" ? navLang.trim() : "";
+  if (nav) return nav;
+  const doc = typeof docLang === "string" ? docLang.trim() : "";
+  return doc || null;
 }
 
 /** The fields of a pane pointer dispatch result the widget reads. */
