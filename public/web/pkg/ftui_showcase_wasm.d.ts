@@ -15,7 +15,7 @@ export class ShowcaseRunner {
      */
     advanceTime(dt_ms: number): void;
     /**
-     * Release internal resources.
+     * Release internal resources and notify the showcase model of shutdown.
      */
     destroy(): void;
     /**
@@ -47,6 +47,10 @@ export class ShowcaseRunner {
      */
     frameIdx(): bigint;
     /**
+     * Whether deterministic gesture recognition is currently enabled.
+     */
+    gesturesEnabled(): boolean;
+    /**
      * Select an available screen by stable slug or one-based decimal position.
      * Returns false for unknown slugs, malformed positions, or unavailable screens.
      */
@@ -67,6 +71,10 @@ export class ShowcaseRunner {
      * Whether the program is still running.
      */
     isRunning(): boolean;
+    /**
+     * Return the active BCP-47 locale tag for this runner.
+     */
+    locale(): string;
     /**
      * Create a new runner with initial terminal dimensions (cols, rows).
      */
@@ -258,6 +266,11 @@ export class ShowcaseRunner {
      */
     setAccessibilityEnabled(enabled: boolean): void;
     /**
+     * Update host accessibility preferences from browser media queries
+     * (`prefers-reduced-motion`, `prefers-contrast: more`, `forced-colors: active`).
+     */
+    setAccessibilityPreferences(reduced_motion: boolean, high_contrast: boolean, forced_colors: boolean): void;
+    /**
      * Provide the evidence JSONL for the `ExplainabilityCockpit` screen.
      *
      * Native builds poll this log from a local path; a browser has no such
@@ -266,6 +279,16 @@ export class ShowcaseRunner {
      * identical snapshot. The cockpit observes replacements on refresh.
      */
     setEvidenceJsonl(text: string): boolean;
+    /**
+     * Enable or disable deterministic gesture recognition driven by queued
+     * events and the runner's deterministic clock.
+     */
+    setGesturesEnabled(enabled: boolean): void;
+    /**
+     * Update the active BCP-47 locale tag (automatically configuring RTL layout
+     * for RTL locales such as `"ar"` or `"he"`).
+     */
+    setLocale(tag: string): void;
     /**
      * Provide the Shakespeare text blob for the `Shakespeare` screen.
      *
@@ -297,6 +320,12 @@ export class ShowcaseRunner {
      * channel is independent of patch/log output and never logs its content.
      */
     takeAccessibilityUpdateJson(): string;
+    /**
+     * Drain pending clipboard requests emitted by the showcase model.
+     *
+     * Returns `Array<{ kind: "set", text: string } | { kind: "get" }>`.
+     */
+    takeClipboardRequests(): Array<any>;
     /**
      * Take flat patch batch for GPU upload.
      * Returns `{ cells: Uint32Array, spans: Uint32Array }`.
@@ -342,10 +371,12 @@ export interface InitOutput {
     readonly showcaserunner_flatSpansLen: (a: number) => number;
     readonly showcaserunner_flatSpansPtr: (a: number) => number;
     readonly showcaserunner_frameIdx: (a: number) => bigint;
+    readonly showcaserunner_gesturesEnabled: (a: number) => number;
     readonly showcaserunner_gotoScreen: (a: number, b: number) => number;
     readonly showcaserunner_gotoScreenSelector: (a: number, b: number, c: number) => number;
     readonly showcaserunner_init: (a: number) => void;
     readonly showcaserunner_isRunning: (a: number) => number;
+    readonly showcaserunner_locale: (a: number, b: number) => void;
     readonly showcaserunner_new: (a: number, b: number) => number;
     readonly showcaserunner_paneActivePointerId: (a: number) => number;
     readonly showcaserunner_paneApplyLayoutMode: (a: number, b: number, c: bigint) => number;
@@ -385,12 +416,16 @@ export interface InitOutput {
     readonly showcaserunner_resize: (a: number, b: number, c: number) => number;
     readonly showcaserunner_screenSlugs: (a: number) => number;
     readonly showcaserunner_setAccessibilityEnabled: (a: number, b: number) => void;
+    readonly showcaserunner_setAccessibilityPreferences: (a: number, b: number, c: number, d: number) => void;
     readonly showcaserunner_setEvidenceJsonl: (a: number, b: number, c: number) => number;
+    readonly showcaserunner_setGesturesEnabled: (a: number, b: number) => void;
+    readonly showcaserunner_setLocale: (a: number, b: number, c: number) => void;
     readonly showcaserunner_setShakespeareText: (a: number, b: number, c: number) => number;
     readonly showcaserunner_setSqliteSource: (a: number, b: number, c: number) => number;
     readonly showcaserunner_setTime: (a: number, b: number) => void;
     readonly showcaserunner_step: (a: number) => number;
     readonly showcaserunner_takeAccessibilityUpdateJson: (a: number, b: number) => void;
+    readonly showcaserunner_takeClipboardRequests: (a: number) => number;
     readonly showcaserunner_takeFlatPatches: (a: number) => number;
     readonly showcaserunner_takeLogs: (a: number) => number;
     readonly showcaserunner_takePendingInputTrace: (a: number, b: number) => void;

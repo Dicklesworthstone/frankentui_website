@@ -25,7 +25,7 @@ export class ShowcaseRunner {
         wasm.showcaserunner_advanceTime(this.__wbg_ptr, dt_ms);
     }
     /**
-     * Release internal resources.
+     * Release internal resources and notify the showcase model of shutdown.
      */
     destroy() {
         wasm.showcaserunner_destroy(this.__wbg_ptr);
@@ -85,6 +85,14 @@ export class ShowcaseRunner {
         return BigInt.asUintN(64, ret);
     }
     /**
+     * Whether deterministic gesture recognition is currently enabled.
+     * @returns {boolean}
+     */
+    gesturesEnabled() {
+        const ret = wasm.showcaserunner_gesturesEnabled(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * Select an available screen by stable slug or one-based decimal position.
      * Returns false for unknown slugs, malformed positions, or unavailable screens.
      * @param {string} selector
@@ -122,6 +130,26 @@ export class ShowcaseRunner {
     isRunning() {
         const ret = wasm.showcaserunner_isRunning(this.__wbg_ptr);
         return ret !== 0;
+    }
+    /**
+     * Return the active BCP-47 locale tag for this runner.
+     * @returns {string}
+     */
+    locale() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            wasm.showcaserunner_locale(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred1_0 = r0;
+            deferred1_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export4(deferred1_0, deferred1_1, 1);
+        }
     }
     /**
      * Create a new runner with initial terminal dimensions (cols, rows).
@@ -587,6 +615,16 @@ export class ShowcaseRunner {
         wasm.showcaserunner_setAccessibilityEnabled(this.__wbg_ptr, enabled);
     }
     /**
+     * Update host accessibility preferences from browser media queries
+     * (`prefers-reduced-motion`, `prefers-contrast: more`, `forced-colors: active`).
+     * @param {boolean} reduced_motion
+     * @param {boolean} high_contrast
+     * @param {boolean} forced_colors
+     */
+    setAccessibilityPreferences(reduced_motion, high_contrast, forced_colors) {
+        wasm.showcaserunner_setAccessibilityPreferences(this.__wbg_ptr, reduced_motion, high_contrast, forced_colors);
+    }
+    /**
      * Provide the evidence JSONL for the `ExplainabilityCockpit` screen.
      *
      * Native builds poll this log from a local path; a browser has no such
@@ -601,6 +639,24 @@ export class ShowcaseRunner {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.showcaserunner_setEvidenceJsonl(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
+    }
+    /**
+     * Enable or disable deterministic gesture recognition driven by queued
+     * events and the runner's deterministic clock.
+     * @param {boolean} enabled
+     */
+    setGesturesEnabled(enabled) {
+        wasm.showcaserunner_setGesturesEnabled(this.__wbg_ptr, enabled);
+    }
+    /**
+     * Update the active BCP-47 locale tag (automatically configuring RTL layout
+     * for RTL locales such as `"ar"` or `"he"`).
+     * @param {string} tag
+     */
+    setLocale(tag) {
+        const ptr0 = passStringToWasm0(tag, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.showcaserunner_setLocale(this.__wbg_ptr, ptr0, len0);
     }
     /**
      * Provide the Shakespeare text blob for the `Shakespeare` screen.
@@ -669,6 +725,16 @@ export class ShowcaseRunner {
             wasm.__wbindgen_add_to_stack_pointer(16);
             wasm.__wbindgen_export4(deferred1_0, deferred1_1, 1);
         }
+    }
+    /**
+     * Drain pending clipboard requests emitted by the showcase model.
+     *
+     * Returns `Array<{ kind: "set", text: string } | { kind: "get" }>`.
+     * @returns {Array<any>}
+     */
+    takeClipboardRequests() {
+        const ret = wasm.showcaserunner_takeClipboardRequests(this.__wbg_ptr);
+        return takeObject(ret);
     }
     /**
      * Take flat patch batch for GPU upload.
@@ -768,7 +834,7 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).call(getObject(arg1), getObject(arg2));
             return addHeapObject(ret);
         }, arguments); },
-        __wbg_getRandomValues_a608c4436c19407a: function() { return handleError(function (arg0, arg1) {
+        __wbg_getRandomValues_436a51d0629d84e1: function() { return handleError(function (arg0, arg1) {
             globalThis.crypto.getRandomValues(getArrayU8FromWasm0(arg0, arg1));
         }, arguments); },
         __wbg_get_989d0a1309644f2b: function() { return handleError(function (arg0, arg1) {
@@ -1660,6 +1726,53 @@ export function withShowcaseAccessibility(Base) {
     #accessibilityBridge = null;
     #automaticAccessibility = true;
     #initializedAccessibility = false;
+    #mediaCleanups = [];
+
+    #disposeMediaQueries() {
+      for (const cleanup of this.#mediaCleanups.splice(0)) {
+        try {
+          cleanup();
+        } catch {
+          // Ignore teardown errors from detached windows.
+        }
+      }
+    }
+
+    #installMediaQueries() {
+      if (this.#mediaCleanups.length > 0) return;
+      if (typeof super.setAccessibilityPreferences !== "function") return;
+      const win = this.#accessibilityBridge?.window || globalThis.window || globalThis;
+      if (typeof win?.matchMedia !== "function") return;
+      try {
+        const reducedMotion = win.matchMedia("(prefers-reduced-motion: reduce)");
+        const highContrast = win.matchMedia("(prefers-contrast: more)");
+        const forcedColors = win.matchMedia("(forced-colors: active)");
+        const sync = () => {
+          try {
+            super.setAccessibilityPreferences(
+              Boolean(reducedMotion?.matches),
+              Boolean(highContrast?.matches),
+              Boolean(forcedColors?.matches),
+            );
+          } catch {
+            // Do not fail rendering if the runner is already destroyed/freed.
+          }
+        };
+        for (const mql of [reducedMotion, highContrast, forcedColors]) {
+          if (!mql) continue;
+          if (typeof mql.addEventListener === "function") {
+            mql.addEventListener("change", sync);
+            this.#mediaCleanups.push(() => mql.removeEventListener("change", sync));
+          } else if (typeof mql.addListener === "function") {
+            mql.addListener(sync);
+            this.#mediaCleanups.push(() => mql.removeListener(sync));
+          }
+        }
+        sync();
+      } catch {
+        this.#disposeMediaQueries();
+      }
+    }
 
     #disposeAccessibility() {
       disposeShowcaseAccessibility(this.#accessibilityBridge);
@@ -1689,10 +1802,12 @@ export function withShowcaseAccessibility(Base) {
           this.#disposeAccessibility();
         }
       }
+      this.#installMediaQueries();
       let result;
       try {
         result = super.init();
       } catch (error) {
+        this.#disposeMediaQueries();
         this.#disposeAccessibility();
         throw error;
       }
@@ -1721,6 +1836,7 @@ export function withShowcaseAccessibility(Base) {
 
     destroy() {
       this.#automaticAccessibility = false;
+      this.#disposeMediaQueries();
       this.#disposeAccessibility();
       super.setAccessibilityEnabled(false);
       return super.destroy();
@@ -1728,6 +1844,7 @@ export function withShowcaseAccessibility(Base) {
 
     free() {
       this.#automaticAccessibility = false;
+      this.#disposeMediaQueries();
       this.#disposeAccessibility();
       return super.free();
     }

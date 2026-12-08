@@ -198,10 +198,12 @@
 	  @supports (height: 100dvh) {
 	    #container { height: calc(100dvh - var(--touch-bar-h)); }
 	  }
-	  /* Touch controls — only visible on coarse-pointer (touch) devices */
+	  /* Touch controls — only visible on coarse-pointer (touch) devices.
+	     Positioned below the top-right "Read terminal" accessibility control
+	     (top: 0.5rem; right: 0.5rem; z-index: 20) so it never covers #mobile-kb-toggle. */
 	  #touch-zoom {
 	    display: none;
-	    position: fixed; top: 8px; right: 8px;
+	    position: fixed; top: 44px; right: 8px;
 	    z-index: 15;
 	  }
 	  #touch-zoom button {
@@ -338,6 +340,8 @@ const INITIAL_ROWS    = parseInt(params.get("rows"), 10) || 24;
 const CELL_WIDTH      = parseInt(params.get("cellWidth"), 10) || 8;
 const CELL_HEIGHT     = parseInt(params.get("cellHeight"), 10) || 16;
 const START_SCREEN    = params.get("screen");
+const URL_LOCALE      = (params.get("locale") || "").trim() || null;
+const URL_GESTURES    = params.get("gestures") === "1";
 const URL_ZOOM        = parseFloat(params.get("zoom")) || 0;
 // Console JSONL is extremely expensive at 60fps; enable only when debugging.
 const LOG_JSONL       = params.get("jsonl") === "1";
@@ -666,6 +670,12 @@ let hasSelection = false;           // a non-empty selection is on screen
 let lastGeometrySignature = "";
 
 const runner = new ShowcaseRunner(currentCols, currentRows);
+if (URL_LOCALE && typeof runner.setLocale === "function") {
+  runner.setLocale(URL_LOCALE);
+}
+if (URL_GESTURES && typeof runner.setGesturesEnabled === "function") {
+  runner.setGesturesEnabled(true);
+}
 runner.init();
 
 function disablePaneOverlaySync(error, context = "pane overlay sync") {
@@ -1320,6 +1330,21 @@ function stepAndPresentRunner() {
   for (const text of runner.takeLogs()) {
     jsonl({ event: "log", text, frame_idx: result.frame_idx, ts: Date.now() });
   }
+  if (typeof runner.takeClipboardRequests === "function") {
+    for (const req of runner.takeClipboardRequests()) {
+      if (req?.kind === "set" && typeof req.text === "string") {
+        navigator.clipboard?.writeText?.(req.text)?.catch?.(() => {});
+      } else if (req?.kind === "get") {
+        navigator.clipboard?.readText?.()
+          ?.then?.((text) => {
+            if (typeof text === "string" && runner.isRunning()) {
+              pushRunnerInput(JSON.stringify({ kind: "clipboard", text }));
+            }
+          })
+          ?.catch?.(() => {});
+      }
+    }
+  }
   return result;
 }
 
@@ -1450,8 +1475,10 @@ function applyQueuedGeometrySync(trigger = "frame_tick") {
   if (!pendingGeometrySync) return;
   // Make room while the renderer still has its old geometry, so draining
   // cannot apply old-size patches to a surface that has already been resized.
-  if (!stepAndPresentRunner().running) {
-    throw new Error("Runner stopped before geometry could be synchronized");
+  if (!runner.isRunning() || !stepAndPresentRunner().running) {
+    pendingGeometrySync = false;
+    pendingGeometryReasons.clear();
+    return;
   }
   pendingGeometrySync = false;
   pendingGeometryReasons.add(trigger);
@@ -2406,6 +2433,7 @@ if ("PointerEvent" in window) {
 	  canvas.addEventListener("pointercancel", (e) => {
 	    cancelLongPressTracker();
 	    endTouchDrag();
+	    selectionActive = false;
 	    const pointerId = panePointerIdFromEvent(e);
 	    const hadMouseButtonsDown = e.pointerType === "mouse" && mouseButtonsDown !== 0;
 	    paneActivePointers.delete(pointerId);
@@ -2445,8 +2473,16 @@ if ("PointerEvent" in window) {
     syncPaneOverlayFromRunner();
   });
 
+	  window.addEventListener("pointercancel", () => {
+	    selectionActive = false;
+	  });
+
 	  window.addEventListener("pointerup", (e) => {
 	    finishLongPressTracker();
+	    if (selectionActive) {
+	      updateTerminalSelection(e);
+	      selectionActive = false;
+	    }
 	    const pointerId = panePointerIdFromEvent(e);
 	    const wasPaneActive = paneActivePointers.has(pointerId);
 	    const hadMouseButtonsDown = e.pointerType === "mouse" && mouseButtonsDown !== 0;
@@ -2516,6 +2552,10 @@ if ("PointerEvent" in window) {
     }
   });
   window.addEventListener("mouseup", (e) => {
+    if (selectionActive) {
+      updateTerminalSelection(e);
+      selectionActive = false;
+    }
     const hadMouseButtonsDown = mouseButtonsDown !== 0;
     mouseButtonsDown = 0;
     if (hadMouseButtonsDown) {
@@ -2524,19 +2564,6 @@ if ("PointerEvent" in window) {
   });
 }
 
-window.addEventListener("blur", () => {
-  if (paneActivePointers.size > 0 && typeof runner.panePointerCancel === "function") {
-    for (const pointerId of paneActivePointers) {
-      const dispatch = runner.panePointerCancel(pointerId);
-      applyPaneCaptureCommand(dispatch, { skipAcquireAck: true });
-    }
-    syncPaneOverlayFromRunner();
-  }
-    mouseButtonsDown = 0;
-    paneActivePointers.clear();
-    paneTouchPointers.clear();
-    activeTouchPointerIds.clear();
-});
 	// Suppress context menu on canvas (right-click is forwarded to terminal).
 	canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); });
 
@@ -2638,7 +2665,8 @@ setMobileInputMode("touch", { focusTarget: false });
 window.addEventListener("blur", () => {
   safeTermInput({ kind: "focus", focused: false });
   if (typeof runner.paneBlur === "function") {
-    runner.paneBlur();
+    const dispatch = runner.paneBlur();
+    applyPaneCaptureCommand(dispatch, { skipAcquireAck: true });
     syncPaneOverlayFromRunner();
   }
 });
@@ -2646,7 +2674,8 @@ window.addEventListener("focus", () => { queueMicrotask(syncTerminalFocusFromDom
 document.addEventListener("visibilitychange", () => {
   safeTermInput({ kind: "focus", focused: !document.hidden && terminalDomHasFocus() });
   if (document.hidden && typeof runner.paneVisibilityHidden === "function") {
-    runner.paneVisibilityHidden();
+    const dispatch = runner.paneVisibilityHidden();
+    applyPaneCaptureCommand(dispatch, { skipAcquireAck: true });
     syncPaneOverlayFromRunner();
     persistPaneWorkspace(undefined, { force: true });
   }
@@ -2654,7 +2683,8 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pagehide", () => {
   safeTermInput({ kind: "focus", focused: false });
   if (typeof runner.paneVisibilityHidden === "function") {
-    runner.paneVisibilityHidden();
+    const dispatch = runner.paneVisibilityHidden();
+    applyPaneCaptureCommand(dispatch, { skipAcquireAck: true });
     syncPaneOverlayFromRunner();
     persistPaneWorkspace(undefined, { force: true });
   }
@@ -2845,6 +2875,7 @@ function commitEdgeSwipe(totalDx) {
 function resetTransientPointerAndTouchState() {
   cancelLongPressTracker();
   endTouchDrag();
+  selectionActive = false;
   mouseButtonsDown = 0;
   dragButton = 0;
   paneActivePointers.clear();
