@@ -1,10 +1,10 @@
 {
-  "synced_at": "2026-12-07T21:27:21-05:00",
-  "source_dir": "/home/ubuntu/.gemini/antigravity-cli/brain/b1a38d05-5b12-477f-bca5-bb8fbb6a03d8/scratch/site-release-6d7a5e92/",
-  "frankentui_git_sha": "6d7a5e924c942989e47dfc84df13ef2633e32f99",
+  "synced_at": "2026-12-08T01:01:49-05:00",
+  "source_dir": "/home/ubuntu/.gemini/antigravity-cli/brain/b1a38d05-5b12-477f-bca5-bb8fbb6a03d8/scratch/site-release-b0621acf/",
+  "frankentui_git_sha": "b0621acfe1459e54804d526a1e85b02f314c0b9a",
   "toolchain": "nightly-2026-08-31",
   "renderer_revision": "88b402b8be9c70a4405895d4172e449940cab2fe",
-  "source_inputs_sha256": "dab6780cf7bcc680b049ff0de11c9cc15fc8fd7d08bf76ac59f7a2b520c8feec",
+  "source_inputs_sha256": "5fdc725ef8e6bc8546e8ee7be7cfb7338d6ff4f1d0a6b186be85ed19d38fbeca",
   "runner_lock_sha256": "bd51cf8b03c1bc940bc02f8181140bd73a4678b369e98ade6b97a355dea1be15",
   "file_count": 18,
   "files": {
@@ -37,8 +37,8 @@
       "sha256": "54bfc636093de7506c5785d9d08c7aa4b79bed672a2b5c9345d7b079d4f2cb00"
     },
     "index.html": {
-      "size_bytes": 124099,
-      "sha256": "a7a0dd1a91f2f4b225167d915f398e720fd80fbd0318ee6c8efea42083d1671a"
+      "size_bytes": 124664,
+      "sha256": "2537597d3d1697dca174518371b42be40b420712811d0af29b92bc00541be71f"
     },
     "og.png": {
       "size_bytes": 87362,
@@ -69,8 +69,8 @@
       "sha256": "9e29bdd379ae50932446319e501eebebfe911a359116854dc6377574c962b596"
     },
     "pkg/ftui_showcase_wasm_bg.wasm": {
-      "size_bytes": 5177716,
-      "sha256": "879741e137f13b950e61ab9080b47dad4f39c78314c6c50bb2239269e32575b3"
+      "size_bytes": 5213565,
+      "sha256": "99b5cca95b5d3550a00e87439cfc8a94c38d42a0ea46278526beb73eb869a89f"
     },
     "pkg/ftui_showcase_wasm_bg.wasm.d.ts": {
       "size_bytes": 6046,
@@ -78,7 +78,7 @@
     },
     "pkg/manifest.json": {
       "size_bytes": 983,
-      "sha256": "60acbb70dc15d1707e8dafae708ccdb5a587c9f1054e29c1c9b91c7ed5191bf7"
+      "sha256": "535e8937e75fd7874bd81eb15bf8c1a9ac2b5e53757827740296d8f21dad01f1"
     }
   }
 }

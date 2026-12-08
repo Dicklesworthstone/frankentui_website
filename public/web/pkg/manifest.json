@@ -7,12 +7,12 @@
     "lock_sha256": "86bc2e58e019d10c029c1081a271db4eb71378ac6e525314a32ce522ddc47ebb",
     "license": "MIT License (with OpenAI/Anthropic Rider)"
   },
-  "source_inputs_sha256": "dab6780cf7bcc680b049ff0de11c9cc15fc8fd7d08bf76ac59f7a2b520c8feec",
+  "source_inputs_sha256": "5fdc725ef8e6bc8546e8ee7be7cfb7338d6ff4f1d0a6b186be85ed19d38fbeca",
   "runner_lock_sha256": "bd51cf8b03c1bc940bc02f8181140bd73a4678b369e98ade6b97a355dea1be15",
   "files": {
     "FrankenTerm.js": "9818c7f6253e53231ee2bbd51dcf3c87768d8c1fc83ef3c025616fd1bfd110da",
     "FrankenTerm_bg.wasm": "361d02e99db2d6d975c31d7a007f9c3682107867323bb8da0d659765eb0f8a09",
     "ftui_showcase_wasm.js": "9e29bdd379ae50932446319e501eebebfe911a359116854dc6377574c962b596",
-    "ftui_showcase_wasm_bg.wasm": "879741e137f13b950e61ab9080b47dad4f39c78314c6c50bb2239269e32575b3"
+    "ftui_showcase_wasm_bg.wasm": "99b5cca95b5d3550a00e87439cfc8a94c38d42a0ea46278526beb73eb869a89f"
   }
 }
